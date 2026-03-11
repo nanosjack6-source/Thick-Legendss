@@ -1,0 +1,241 @@
+--[[ 
+All-in-One Thick Legends Simulator Core
+Features:
+- Manual Eat & Sell
+- 10 Islands + 20+ Pets
+- Egg Hatching & Pet Inventory
+- Shop Upgrades
+- Island Selection
+- Absurd Rebirth System
+- Character Growth
+]]--
+
+-- SERVICES
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
+local dataStore = DataStoreService:GetDataStore("ThickSimData")
+
+-- CREATE REMOTE EVENTS
+local EventsFolder = ReplicatedStorage:FindFirstChild("RemoteEvents") or Instance.new("Folder")
+EventsFolder.Name = "RemoteEvents"
+EventsFolder.Parent = ReplicatedStorage
+
+local function createEvent(name)
+    local e = EventsFolder:FindFirstChild(name)
+    if not e then
+        e = Instance.new("RemoteEvent")
+        e.Name = name
+        e.Parent = EventsFolder
+    end
+    return e
+end
+
+local EatFood = createEvent("EatFood")
+local Sell = createEvent("Sell")
+local Rebirth = createEvent("Rebirth")
+local HatchEgg = createEvent("HatchEgg")
+local GivePet = createEvent("GivePet")
+local BuyUpgrade = createEvent("BuyUpgrade")
+local Teleport = createEvent("Teleport")
+
+-- PET MODULE
+local PetModule = {}
+PetModule.Pets = {
+    {Name="BurgerPet", Mult=2, Chance=20},
+    {Name="FriesPet", Mult=3, Chance=15},
+    {Name="MegaBurger", Mult=5, Chance=10},
+    {Name="IceCream", Mult=6, Chance=8},
+    {Name="PizzaPet", Mult=8, Chance=6},
+    {Name="SodaPet", Mult=10, Chance=5},
+    {Name="GoldenBurger", Mult=12, Chance=4},
+    {Name="ChocolatePet", Mult=15, Chance=3},
+    {Name="DiamondBurger", Mult=20, Chance=2},
+    {Name="GalaxyPet", Mult=25, Chance=1},
+    {Name="RainbowFries", Mult=30, Chance=0.8},
+    {Name="CrystalBurger", Mult=28, Chance=1},
+    {Name="StarSoda", Mult=27, Chance=1},
+    {Name="CosmicPizza", Mult=26, Chance=1},
+    {Name="MeteorIceCream", Mult=24, Chance=2},
+    {Name="SolarBurger", Mult=22, Chance=2},
+    {Name="LunarFries", Mult=20, Chance=3},
+    {Name="NebulaSoda", Mult=18, Chance=4},
+    {Name="CometPizza", Mult=16, Chance=5},
+    {Name="MythicPet", Mult=35, Chance=0.5},
+}
+
+function PetModule:GetRandomPet()
+    local roll = math.random(1,100)
+    local current = 0
+    for _,pet in ipairs(self.Pets) do
+        current += pet.Chance
+        if roll <= current then
+            return pet
+        end
+    end
+    return self.Pets[1]
+end
+
+-- ISLAND DATA
+local Islands = {
+    {Name="BeginnerIsland", Price=0},
+    {Name="ForestIsland", Price=5000},
+    {Name="CandyIsland", Price=10000},
+    {Name="IceIsland", Price=20000},
+    {Name="LavaIsland", Price=40000},
+    {Name="SkyIsland", Price=80000},
+    {Name="SpaceIsland", Price=160000},
+    {Name="CrystalIsland", Price=320000},
+    {Name="RainbowIsland", Price=640000},
+    {Name="GalaxyIsland", Price=1280000}
+}
+
+-- EGG DATA
+local EggData = {
+    {Name="Starter Egg", Cost=250, UnlockIsland="BeginnerIsland"},
+    {Name="Forest Egg", Cost=500, UnlockIsland="ForestIsland"},
+    {Name="Candy Egg", Cost=750, UnlockIsland="CandyIsland"},
+    {Name="Ice Egg", Cost=1000, UnlockIsland="IceIsland"},
+    {Name="Lava Egg", Cost=1500, UnlockIsland="LavaIsland"},
+    {Name="Sky Egg", Cost=2500, UnlockIsland="SkyIsland"},
+    {Name="Space Egg", Cost=5000, UnlockIsland="SpaceIsland"},
+    {Name="Crystal Egg", Cost=7500, UnlockIsland="CrystalIsland"},
+    {Name="Rainbow Egg", Cost=10000, UnlockIsland="RainbowIsland"},
+    {Name="Galaxy Egg", Cost=15000, UnlockIsland="GalaxyIsland"}
+}
+
+-- PLAYER DATA
+local function setupPlayer(player)
+    local leaderstats = Instance.new("Folder")
+    leaderstats.Name = "leaderstats"
+    leaderstats.Parent = player
+
+    local thickness = Instance.new("IntValue")
+    thickness.Name = "Thickness"
+    thickness.Value = 0
+    thickness.Parent = leaderstats
+
+    local coins = Instance.new("IntValue")
+    coins.Name = "Coins"
+    coins.Value = 0
+    coins.Parent = leaderstats
+
+    local rebirths = Instance.new("IntValue")
+    rebirths.Name = "Rebirths"
+    rebirths.Value = 0
+    rebirths.Parent = leaderstats
+
+    local multiplier = Instance.new("IntValue")
+    multiplier.Name = "Multiplier"
+    multiplier.Value = 1
+    multiplier.Parent = player
+
+    -- Save/Load
+    local success, data = pcall(function()
+        return dataStore:GetAsync(player.UserId)
+    end)
+    if success and data then
+        thickness.Value = data.Thickness or 0
+        coins.Value = data.Coins or 0
+        rebirths.Value = data.Rebirths or 0
+        multiplier.Value = 1 + ((data.Rebirths or 0) * 0.5)
+    end
+end
+
+local function savePlayer(player)
+    local stats = player.leaderstats
+    local data = {
+        Thickness = stats.Thickness.Value,
+        Coins = stats.Coins.Value,
+        Rebirths = stats.Rebirths.Value
+    }
+    pcall(function()
+        dataStore:SetAsync(player.UserId, data)
+    end)
+end
+
+Players.PlayerAdded:Connect(setupPlayer)
+Players.PlayerRemoving:Connect(savePlayer)
+
+-- MANUAL EAT
+EatFood.OnServerEvent:Connect(function(player)
+    local stats = player.leaderstats
+    local mult = player.Multiplier.Value
+    stats.Thickness.Value += 5 * mult
+end)
+
+-- MANUAL SELL
+Sell.OnServerEvent:Connect(function(player)
+    local stats = player.leaderstats
+    local gained = stats.Thickness.Value
+    stats.Coins.Value += gained
+    stats.Thickness.Value = 0
+end)
+
+-- REBIRTH SYSTEM (Absurd)
+Rebirth.OnServerEvent:Connect(function(player)
+    local stats = player.leaderstats
+    local rebirths = stats.Rebirths.Value
+    local cost = math.floor(1000 * (1.1 ^ rebirths)) -- exponential
+    if stats.Coins.Value >= cost then
+        stats.Coins.Value -= cost
+        stats.Rebirths.Value += 1
+        player.Multiplier.Value = 1 + (stats.Rebirths.Value * 0.5)
+    end
+end)
+
+-- EGG HATCHING
+HatchEgg.OnServerEvent:Connect(function(player, eggName)
+    local stats = player.leaderstats
+    local egg
+    for _,e in ipairs(EggData) do
+        if e.Name == eggName then
+            egg = e
+            break
+        end
+    end
+    if not egg then return end
+    if stats.Coins.Value < egg.Cost then return end
+    stats.Coins.Value -= egg.Cost
+
+    local pet = PetModule:GetRandomPet()
+    GivePet:FireClient(player, pet)
+end)
+
+-- SHOP UPGRADES
+BuyUpgrade.OnServerEvent:Connect(function(player, price, multBoost)
+    local stats = player.leaderstats
+    if stats.Coins.Value >= price then
+        stats.Coins.Value -= price
+        player.Multiplier.Value += multBoost
+    end
+end)
+
+-- ISLAND TELEPORTS
+for _,island in pairs(Islands) do
+    local part = workspace:FindFirstChild(island.Name)
+    if part then
+        part.Touched:Connect(function(hit)
+            local player = Players:GetPlayerFromCharacter(hit.Parent)
+            if player and player.leaderstats.Coins.Value >= island.Price then
+                player.leaderstats.Coins.Value -= island.Price
+                player.RespawnLocation = part.Spawn
+            end
+        end)
+    end
+end
+
+-- CHARACTER SCALING
+Players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function(char)
+        local humanoid = char:WaitForChild("Humanoid")
+        local stats = player.leaderstats
+        while char.Parent do
+            local size = stats.Thickness.Value / 200
+            humanoid.BodyHeightScale.Value = 1 + size
+            humanoid.BodyWidthScale.Value = 1 + size
+            humanoid.BodyDepthScale.Value = 1 + size
+            task.wait(1)
+        end
+    end)
+end)
